@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Snajper 3D: Realistyczne Miasto i Policja</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+            background-color: #000;
+        }
+        #scope-overlay {
+            background: radial-gradient(circle, transparent 20%, rgba(0, 15, 0, 0.92) 55%, black 100%);
+            pointer-events: none;
+        }
+        .crosshair-line-v {
+            position: absolute;
+            left: 50%;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: rgba(16, 185, 129, 0.85);
+            transform: translateX(-50%);
+        }
+        .crosshair-line-h {
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: rgba(16, 185, 129, 0.85);
+            transform: translateY(-50%);
+        }
+        .police-flash {
+            animation: flash-red-blue 0.3s infinite alternate;
+        }
+        @keyframes flash-red-blue {
+            0% { background-color: rgba(220, 38, 38, 0.95); box-shadow: 0 0 35px rgba(220, 38, 38, 1); }
+            100% { background-color: rgba(37, 99, 235, 0.95); box-shadow: 0 0 35px rgba(37, 99, 235, 1); }
+        }
+    </style>
+</head>
+<body class="text-white font-sans">
+
+    <!-- Widok Three.js -->
+    <div id="game-container" class="absolute inset-0 w-full h-full"></div>
+
+    <!-- Celownik Snajperski -->
+    <div id="scope-overlay" class="absolute inset-0 hidden z-10 flex items-center justify-center">
+        <div class="relative w-full h-full">
+            <div class="crosshair-line-v"></div>
+            <div class="crosshair-line-h"></div>
+            <div class="absolute inset-0 flex items-center justify-center">
+                <div class="w-72 h-72 border border-emerald-500/40 rounded-full flex items-center justify-center">
+                    <div class="w-36 h-36 border border-emerald-500/60 rounded-full"></div>
+                </div>
+            </div>
+            <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-emerald-400 text-[10px] font-mono tracking-widest mt-16 bg-black/60 px-2 py-0.5 rounded">
+                SCOPE: 8X | ODLEGŁOŚĆ: 55m
+            </div>
+        </div>
+    </div>
+
+    <!-- Komunikat Ostrzegawczy Policji -->
+    <div id="police-warning" class="hidden absolute top-2 left-1/2 transform -translate-x-1/2 z-30 px-6 py-2 rounded-xl police-flash text-white font-extrabold text-sm sm:text-xl tracking-wider text-center border border-white shadow-xl">
+        🚨 JEDZIE POLICJA! NIE STRZELAJ! 🚨
+    </div>
+
+    <!-- Pasek Wskaźników -->
+    <div class="absolute top-3 left-3 right-3 z-20 flex justify-between items-center pointer-events-none">
+        <div class="flex items-center space-x-2">
+            <div class="bg-slate-900/90 backdrop-blur border border-slate-700 px-3 py-1.5 rounded-xl flex items-center space-x-1">
+                <i data-lucide="dollar-sign" class="w-4 h-4 text-emerald-400"></i>
+                <span id="money-display" class="font-bold text-emerald-400 text-sm sm:text-base">0 $</span>
+            </div>
+            <div class="bg-slate-900/90 backdrop-blur border border-slate-700 px-3 py-1.5 rounded-xl flex items-center space-x-1">
+                <i data-lucide="target" class="w-4 h-4 text-red-500"></i>
+                <span id="score-display" class="font-bold text-slate-100 text-sm sm:text-base">Trafienia: 0</span>
+            </div>
+        </div>
+
+        <button id="shop-btn" onclick="openShop()" class="pointer-events-auto bg-amber-600 hover:bg-amber-500 active:scale-95 text-white font-bold px-3 py-1.5 rounded-xl border border-amber-400 shadow-lg flex items-center space-x-1 text-xs sm:text-sm">
+            <i data-lucide="shopping-cart" class="w-4 h-4"></i>
+            <span>SKLEP</span>
+        </button>
+    </div>
+
+    <!-- Dolny Panel Kontrolny -->
+    <div class="absolute bottom-4 left-4 right-4 z-20 flex justify-between items-end pointer-events-none">
+        <!-- Amunicja -->
+        <div class="bg-slate-900/90 border border-slate-700 p-2.5 rounded-2xl backdrop-blur">
+            <div class="text-[9px] text-slate-400 font-bold uppercase tracking-wider mb-0.5">AMUNICJA</div>
+            <div class="flex items-baseline space-x-1">
+                <span id="ammo-clip" class="text-2xl font-extrabold text-amber-400">5</span>
+                <span class="text-slate-500 font-bold text-xs">/</span>
+                <span id="ammo-reserve" class="text-sm font-bold text-slate-300">20</span>
+            </div>
+            <button id="reload-btn" onclick="reloadWeapon()" class="pointer-events-auto mt-1 w-full bg-slate-700 hover:bg-slate-600 active:scale-95 text-[10px] py-1 rounded-lg text-slate-200 font-bold border border-slate-600">
+                PRZEŁADOWANIE (R)
+            </button>
+        </div>
+
+        <!-- Sterowanie Dotykowe -->
+        <div class="flex space-x-2 pointer-events-auto">
+            <button id="zoom-btn" onclick="toggleZoom()" class="w-14 h-14 rounded-2xl bg-indigo-600/90 hover:bg-indigo-500 active:scale-90 border-2 border-indigo-400 text-white flex flex-col items-center justify-center shadow-lg">
+                <i data-lucide="search" class="w-5 h-5"></i>
+                <span class="text-[9px] font-bold mt-0.5">ZOOM</span>
+            </button>
+            <button id="shoot-btn" onclick="triggerShootProcess()" class="w-16 h-16 rounded-2xl bg-red-600/90 hover:bg-red-500 active:scale-90 border-2 border-red-400 text-white flex flex-col items-center justify-center shadow-2xl">
+                <i data-lucide="crosshair" class="w-7 h-7"></i>
+                <span class="text-[9px] font-bold mt-0.5">STRZAŁ</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Sklep -->
+    <div id="shop-modal" class="hidden absolute inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-4">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+                <h2 class="text-lg font-bold text-amber-400 flex items-center">
+                    <i data-lucide="shopping-bag" class="w-5 h-5 mr-2"></i> Sklep Snajpera
+                </h2>
+                <button onclick="closeShop()" class="text-slate-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
+                <div class="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex justify-between items-center">
+                    <div>
+                        <div class="font-bold text-white text-xs">Amunicja (+20)</div>
+                        <div class="text-[10px] text-slate-400">Paczka naboi do magazynu</div>
+                    </div>
+                    <button onclick="buyAmmo()" class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold px-3 py-1.5 rounded-lg text-xs border border-emerald-400">
+                        10 $
+                    </button>
+                </div>
+
+                <div class="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex justify-between items-center">
+                    <div>
+                        <div class="font-bold text-white text-xs">Większa Nagroda (+2$)</div>
+                        <div class="text-[10px] text-slate-400">Lvl: <span id="reward-level">1</span></div>
+                    </div>
+                    <button id="buy-reward-btn" onclick="upgradeReward()" class="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold px-3 py-1.5 rounded-lg text-xs border border-indigo-400">
+                        25 $
+                    </button>
+                </div>
+
+                <div class="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex justify-between items-center">
+                    <div>
+                        <div class="font-bold text-white text-xs">Pojemniejszy Magazynek (+2)</div>
+                        <div class="text-[10px] text-slate-400">Max w broni: <span id="max-clip-display">5</span></div>
+                    </div>
+                    <button id="buy-clip-btn" onclick="upgradeClip()" class="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold px-3 py-1.5 rounded-lg text-xs border border-indigo-400">
+                        35 $
+                    </button>
+                </div>
+
+                <div class="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex justify-between items-center">
+                    <div>
+                        <div class="font-bold text-white text-xs">Tłumik Dźwięku</div>
+                        <div class="text-[10px] text-slate-400">Policja przejeżdża znacznie rzadziej</div>
+                    </div>
+                    <button id="buy-suppressor-btn" onclick="buySuppressor()" class="bg-purple-600 hover:bg-purple-500 active:scale-95 text-white font-bold px-3 py-1.5 rounded-lg text-xs border border-purple-400">
+                        50 $
+                    </button>
+                </div>
+            </div>
+
+            <button onclick="closeShop()" class="w-full bg-slate-700 hover:bg-slate-600 font-bold py-2.5 rounded-xl text-slate-200 text-sm">
+                Powrót do Gry
+            </button>
+        </div>
+    </div>
+
+    <!-- Screen Aresztowania -->
+    <div id="gameover-modal" class="hidden absolute inset-0 z-50 bg-red-950/90 backdrop-blur-lg flex items-center justify-center p-4">
+        <div class="bg-slate-900 border-2 border-red-500 max-w-md w-full rounded-3xl p-6 text-center space-y-4 shadow-2xl">
+            <div class="w-16 h-16 bg-red-600/20 rounded-full border-2 border-red-500 flex items-center justify-center mx-auto text-red-500">
+                <i data-lucide="siren" class="w-8 h-8"></i>
+            </div>
+            <h2 class="text-2xl font-extrabold text-red-500">ZOSTAŁEŚ ARESZTOWANY!</h2>
+            <p class="text-slate-300 text-xs">
+                Strzeliłeś podczas patrolu policji! Radiowóz usłyszał huk i namierzył Twoją pozycję.
+            </p>
+            <div class="bg-slate-800 p-3 rounded-2xl border border-slate-700 text-left space-y-1">
+                <div class="text-slate-400 text-[10px]">Twój Wynik:</div>
+                <div id="final-score" class="text-lg font-bold text-white">Trafień: 0</div>
+                <div id="final-money" class="text-xs font-semibold text-emerald-400">Zarobiono: 0 $</div>
+            </div>
+            <button onclick="restartGame()" class="w-full bg-red-600 hover:bg-red-500 active:scale-95 font-bold py-3 rounded-2xl text-white shadow-xl border border-red-400 transition-all text-sm">
+                ZAGRAJ PONOWNIE
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Stan Gry
+        let money = 0;
+        let score = 0;
+        let ammoInClip = 5;
+        let maxClipSize = 5;
+        let ammoReserve = 20;
+        let rewardPerHit = 1;
+        let rewardLevel = 1;
+        let rewardUpgradeCost = 25;
+        let clipUpgradeCost = 35;
+        let hasSuppressor = false;
+
+        let isZoomed = false;
+        let isPoliceActive = false;
+        let policeTimer = null;
+        let isGameOver = false;
+
+        // Three.js zmienne
+        let scene, camera, renderer;
+        let rifleGroup;
+        let targets = [];
+        let bloodParticles = [];
+        let policeCars = [];
+
+        // Kontrola Kamery
+        let yaw = 0;
+        let pitch = -0.45; 
+        let isDragging = false;
+        let touchStartX = 0;
+        let touchStartY = 0;
+        let touchStartTime = 0;
+
+        // Audio Context
+        let audioCtx = null;
+        let sirenOscillator = null;
+        let sirenGain = null;
+        let sirenInterval = null;
+
+        lucide.createIcons();
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        // SYNTEZATOR DŹWIĘKU STRZAŁU SNAJPERKI
+        function playGunshotSound() {
+            initAudio();
+            if (!audioCtx) return;
+
+            const now = audioCtx.currentTime;
+
+            // Szum wystrzału (Noise)
+            const bufferSize = audioCtx.sampleRate * 0.4;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
+
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+
+            const noiseFilter = audioCtx.createBiquadFilter();
+            noiseFilter.type = 'lowpass';
+            noiseFilter.frequency.setValueAtTime(1000, now);
+            noiseFilter.frequency.exponentialRampToValueAtTime(80, now + 0.35);
+
+            const noiseGain = audioCtx.createGain();
+            noiseGain.gain.setValueAtTime(hasSuppressor ? 0.3 : 1.2, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+
+            noise.connect(noiseFilter);
+            noiseFilter.connect(noiseGain);
+            noiseGain.connect(audioCtx.destination);
+
+            // Niskie uderzenie (Puch/Bass)
+            const osc = audioCtx.createOscillator();
+            const oscGain = audioCtx.createGain();
+
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(160, now);
+            osc.frequency.exponentialRampToValueAtTime(30, now + 0.25);
+
+            oscGain.gain.setValueAtTime(1.0, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+
+            osc.connect(oscGain);
+            oscGain.connect(audioCtx.destination);
+
+            noise.start(now);
+            osc.start(now);
+
+            noise.stop(now + 0.4);
+            osc.stop(now + 0.3);
+        }
+
+        // DŹWIĘK TRAFIENIA (HITMARKER)
+        function playHitSound() {
+            initAudio();
+            if (!audioCtx) return;
+
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(800, now);
+            osc.frequency.exponentialRampToValueAtTime(200, now + 0.1);
+
+            gain.gain.setValueAtTime(0.5, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            osc.start(now);
+            osc.stop(now + 0.1);
+        }
+
+        function init3D() {
+            const container = document.getElementById('game-container');
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0284c7);
+            scene.fog = new THREE.FogExp2(0x0284c7, 0.003);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 16.5, 8);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // Światła
+            const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.6);
+            dirLight.position.set(40, 80, 40);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            buildPlazaCity3D();
+            buildSmallProneRifle();
+
+            // Tłum 120 przechodniów
+            for (let i = 0; i < 120; i++) {
+                spawnPedestrian();
+            }
+
+            window.addEventListener('resize', onWindowResize);
+            setupControls();
+            animate();
+            schedulePolice();
+        }
+
+        // --- REALISTYCZNE BUDYNKI 3D ---
+        function buildPlazaCity3D() {
+            // Dach budynku gracza
+            const playerBuildingMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+            const playerBuilding = new THREE.Mesh(new THREE.BoxGeometry(24, 15, 20), playerBuildingMat);
+            playerBuilding.position.set(0, 7.5, 18);
+            scene.add(playerBuilding);
+
+            const ledge = new THREE.Mesh(
+                new THREE.BoxGeometry(24, 0.2, 0.4),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a })
+            );
+            ledge.position.set(0, 15.1, 8.1);
+            scene.add(ledge);
+
+            // Ziemia
+            const ground = new THREE.Mesh(
+                new THREE.PlaneGeometry(300, 300),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 })
+            );
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // Plac i Pasy
+            const plaza = new THREE.Mesh(
+                new THREE.PlaneGeometry(120, 90),
+                new THREE.MeshStandardMaterial({ color: 0x475569 })
+            );
+            plaza.rotation.x = -Math.PI / 2;
+            plaza.position.set(0, 0.05, -25);
+            scene.add(plaza);
+
+            const stripeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            for (let i = -35; i <= 35; i += 3) {
+                const stripe = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 8), stripeMat);
+                stripe.rotation.x = -Math.PI / 2;
+                stripe.position.set(i, 0.08, -5);
+                scene.add(stripe);
+            }
+
+            // REALISTYCZNE BLOKI I WIEŻOWCE 3D
+            const bColors = [0x1e293b, 0x0284c7, 0x334155, 0x0f172a, 0x0369a1];
+            const windowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+            const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, metalness: 0.8 });
+
+            for (let i = 0; i < 50; i++) {
+                const x = (Math.random() - 0.5) * 260;
+                const z = (Math.random() - 0.5) * 260;
+
+                if (Math.abs(x) < 35 && z > -70 && z < 30) continue;
+
+                const h = 20 + Math.random() * 50;
+                const w = 14 + Math.random() * 16;
+                const d = 14 + Math.random() * 16;
+
+                const bGroup = new THREE.Group();
+
+                // Korpus
+                const block = new THREE.Mesh(
+                    new THREE.BoxGeometry(w, h, d),
+                    new THREE.MeshStandardMaterial({ color: bColors[Math.floor(Math.random() * bColors.length)] })
+                );
+                block.position.y = h / 2;
+                block.castShadow = true;
+                bGroup.add(block);
+
+                // Balkony / Szklane Elewacje 3D
+                if (Math.random() > 0.4) {
+                    const facade = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, h * 0.8, 0.6), glassMat);
+                    facade.position.set(0, h / 2, d / 2 + 0.3);
+                    bGroup.add(facade);
+                } else {
+                    const winMesh = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.7, h * 0.6), windowMat);
+                    winMesh.position.set(0, h / 2, d / 2 + 0.05);
+                    bGroup.add(winMesh);
+                }
+
+                // Gzyms dachu
+                const roofBorder = new THREE.Mesh(
+                    new THREE.BoxGeometry(w + 0.6, 0.8, d + 0.6),
+                    new THREE.MeshStandardMaterial({ color: 0x0f172a })
+                );
+                roofBorder.position.y = h + 0.4;
+                bGroup.add(roofBorder);
+
+                bGroup.position.set(x, 0, z);
+                scene.add(bGroup);
+            }
+        }
+
+        // --- MODEL SNAJPERKI ---
+        function buildSmallProneRifle() {
+            rifleGroup = new THREE.Group();
+
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.3, metalness: 0.8 });
+            const metalMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.9, roughness: 0.2 });
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 1.1), darkMat);
+            rifleGroup.add(body);
+
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.3, 12), metalMat);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.02, -1.0);
+            rifleGroup.add(barrel);
+
+            const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.45, 12), metalMat);
+            scope.rotation.x = Math.PI / 2;
+            scope.position.set(0, 0.11, -0.2);
+            rifleGroup.add(scope);
+
+            rifleGroup.position.set(0.32, -0.25, -0.5);
+            camera.add(rifleGroup);
+            scene.add(camera);
+        }
+
+        // --- SZCZEGÓŁOWE AUTKO POLICYJNE 3D ---
+        function spawnPoliceCar() {
+            const carGroup = new THREE.Group();
+
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 });
+            const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 });
+            const glassMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.9, roughness: 0.1 });
+            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827 });
+
+            // Karoseria dolna
+            const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.1, 5.2), darkMat);
+            body.position.y = 0.75;
+            carGroup.add(body);
+
+            // Drzwi białe
+            const doors = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.9, 2.2), whiteMat);
+            doors.position.set(0, 0.85, 0);
+            carGroup.add(doors);
+
+            // Kabina
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 2.6), glassMat);
+            cabin.position.set(0, 1.65, -0.2);
+            carGroup.add(cabin);
+
+            // Koła 3D
+            const wheelGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.35, 16);
+            wheelGeo.rotateZ(Math.PI / 2);
+
+            const w1 = new THREE.Mesh(wheelGeo, wheelMat);
+            w1.position.set(-1.25, 0.45, 1.6);
+            const w2 = new THREE.Mesh(wheelGeo, wheelMat);
+            w2.position.set(1.25, 0.45, 1.6);
+            const w3 = new THREE.Mesh(wheelGeo, wheelMat);
+            w3.position.set(-1.25, 0.45, -1.6);
+            const w4 = new THREE.Mesh(wheelGeo, wheelMat);
+            w4.position.set(1.25, 0.45, -1.6);
+
+            carGroup.add(w1, w2, w3, w4);
+
+            // Kogut policyjny LED
+            const sirenBar = new THREE.Mesh(
+                new THREE.BoxGeometry(1.4, 0.2, 0.4),
+                new THREE.MeshStandardMaterial({ color: 0x334155 })
+            );
+            sirenBar.position.set(0, 2.2, -0.2);
+
+            const lightLeft = new THREE.Mesh(
+                new THREE.BoxGeometry(0.5, 0.25, 0.35),
+                new THREE.MeshBasicMaterial({ color: 0x2563eb })
+            );
+            lightLeft.position.set(-0.4, 2.22, -0.2);
+
+            const lightRight = new THREE.Mesh(
+                new THREE.BoxGeometry(0.5, 0.25, 0.35),
+                new THREE.MeshBasicMaterial({ color: 0xdc2626 })
+            );
+            lightRight.position.set(0.4, 2.22, -0.2);
+
+            carGroup.add(sirenBar, lightLeft, lightRight);
+
+            carGroup.position.set(-110, 0, -5);
+            scene.add(carGroup);
+
+            policeCars.push({
+                mesh: carGroup,
+                lightLeft: lightLeft,
+                lightRight: lightRight
+            });
+        }
+
+        // --- PRZECHODNIE (TŁUM) ---
+        function spawnPedestrian() {
+            const humanGroup = new THREE.Group();
+
+            const clothesColors = [0x3b82f6, 0xef4444, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xec4899, 0x64748b, 0xd97706];
+            const skinTones = [0xffdbac, 0xf1c27d, 0xe0ac69, 0x8d5524];
+
+            const clothesMat = new THREE.MeshStandardMaterial({ color: clothesColors[Math.floor(Math.random() * clothesColors.length)] });
+            const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+            const skinMat = new THREE.MeshStandardMaterial({ color: skinTones[Math.floor(Math.random() * skinTones.length)] });
+
+            // Nogi
+            const leftLegGroup = new THREE.Group();
+            const rightLegGroup = new THREE.Group();
+            const legGeo = new THREE.CylinderGeometry(0.09, 0.07, 0.9, 8);
+
+            const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+            leftLeg.position.y = 0.45;
+            leftLegGroup.add(leftLeg);
+            leftLegGroup.position.set(-0.16, 0, 0);
+
+            const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+            rightLeg.position.y = 0.45;
+            rightLegGroup.add(rightLeg);
+            rightLegGroup.position.set(0.16, 0, 0);
+
+            humanGroup.add(leftLegGroup, rightLegGroup);
+
+            // Tułów
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.9, 0.28), clothesMat);
+            torso.position.y = 1.35;
+            torso.castShadow = true;
+            humanGroup.add(torso);
+
+            // Ręce
+            const armGeo = new THREE.CylinderGeometry(0.07, 0.06, 0.8, 8);
+            const leftArmGroup = new THREE.Group();
+            const rightArmGroup = new THREE.Group();
+
+            const leftArm = new THREE.Mesh(armGeo, clothesMat);
+            leftArm.position.y = -0.3;
+            leftArmGroup.add(leftArm);
+            leftArmGroup.position.set(-0.32, 1.7, 0);
+
+            const rightArm = new THREE.Mesh(armGeo, clothesMat);
+            rightArm.position.y = -0.3;
+            rightArmGroup.add(rightArm);
+            rightArmGroup.position.set(0.32, 1.7, 0);
+
+            humanGroup.add(leftArmGroup, rightArmGroup);
+
+            // Głowa
+            const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), skinMat);
+            headMesh.position.y = 1.98;
+
+            humanGroup.add(headMesh);
+
+            const x = (Math.random() - 0.5) * 105;
+            const z = -65 + Math.random() * 65;
+            humanGroup.position.set(x, 0, z);
+
+            humanGroup.userData = {
+                speed: 0.03 + Math.random() * 0.04,
+                dirX: (Math.random() - 0.5),
+                dirZ: (Math.random() - 0.5),
+                isDead: false,
+                animPhase: Math.random() * Math.PI * 2,
+                leftLeg: leftLegGroup,
+                rightLeg: rightLegGroup,
+                leftArm: leftArmGroup,
+                rightArm: rightArmGroup
+            };
+
+            const len = Math.hypot(humanGroup.userData.dirX, humanGroup.userData.dirZ);
+            humanGroup.userData.dirX /= len;
+            humanGroup.userData.dirZ /= len;
+
+            scene.add(humanGroup);
+            targets.push(humanGroup);
+        }
+
+        // --- HARMONOGRAM POLICJI I AUDIO ---
+        function startPoliceSirenAudio() {
+            initAudio();
+            if (!audioCtx) return;
+
+            sirenOscillator = audioCtx.createOscillator();
+            sirenGain = audioCtx.createGain();
+
+            sirenOscillator.type = 'sawtooth';
+            sirenGain.gain.value = 0.1;
+
+            sirenOscillator.connect(sirenGain);
+            sirenGain.connect(audioCtx.destination);
+
+            sirenOscillator.start();
+
+            let isHigh = false;
+            sirenInterval = setInterval(() => {
+                if (sirenOscillator) {
+                    sirenOscillator.frequency.setValueAtTime(isHigh ? 720 : 480, audioCtx.currentTime);
+                    isHigh = !isHigh;
+                }
+            }, 380);
+        }
+
+        function stopPoliceSirenAudio() {
+            if (sirenInterval) clearInterval(sirenInterval);
+            if (sirenOscillator) {
+                sirenOscillator.stop();
+                sirenOscillator.disconnect();
+                sirenOscillator = null;
+            }
+        }
+
+        function schedulePolice() {
+            if (isGameOver) return;
+
+            const minTime = hasSuppressor ? 15000 : 8000;
+            const nextPoliceIn = minTime + Math.random() * 9000;
+
+            policeTimer = setTimeout(() => {
+                if (isGameOver) return;
+
+                isPoliceActive = true;
+                document.getElementById('police-warning').classList.remove('hidden');
+
+                startPoliceSirenAudio();
+                spawnPoliceCar();
+
+                setTimeout(() => {
+                    isPoliceActive = false;
+                    document.getElementById('police-warning').classList.add('hidden');
+                    stopPoliceSirenAudio();
+                    schedulePolice();
+                }, 6000);
+
+            }, nextPoliceIn);
+        }
+
+        // --- STEROWANIE DOTYKOWE Z OBSŁUGĄ STRZAŁU PRZEZ KLIKNIĘCIE ---
+        function setupControls() {
+            const container = document.getElementById('game-container');
+
+            window.addEventListener('mousemove', (e) => {
+                if (document.pointerLockElement === container) {
+                    yaw -= e.movementX * 0.002;
+                    pitch -= e.movementY * 0.002;
+                    clampCamera();
+                }
+            });
+
+            // Rozróżnienie przesunięcia palca od tapnięcia (Strzału)
+            window.addEventListener('touchstart', (e) => {
+                if (e.touches.length > 0) {
+                    isDragging = false;
+                    touchStartX = e.touches[0].clientX;
+                    touchStartY = e.touches[0].clientY;
+                    touchStartTime = Date.now();
+                }
+            });
+
+            window.addEventListener('touchmove', (e) => {
+                if (e.touches.length > 0) {
+                    const touchX = e.touches[0].clientX;
+                    const touchY = e.touches[0].clientY;
+
+                    const deltaX = touchX - touchStartX;
+                    const deltaY = touchY - touchStartY;
+
+                    if (Math.hypot(deltaX, deltaY) > 8) {
+                        isDragging = true;
+                    }
+
+                    const sensitivity = isZoomed ? 0.001 : 0.0025;
+                    yaw -= deltaX * sensitivity;
+                    pitch -= deltaY * sensitivity;
+
+                    clampCamera();
+
+                    touchStartX = touchX;
+                    touchStartY = touchY;
+                }
+            });
+
+            window.addEventListener('touchend', (e) => {
+                const duration = Date.now() - touchStartTime;
+                // Jeśli tapnięcie było krótkie i palec nie przesuwał się -> STRZAŁ W TO MIEJSCE
+                if (!isDragging && duration < 250) {
+                    const touch = e.changedTouches[0];
+                    shootAtScreenPoint(touch.clientX, touch.clientY);
+                }
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'r' || e.key === 'R') reloadWeapon();
+                if (e.key === 'f' || e.key === 'F') toggleZoom();
+                if (e.code === 'Space') triggerShootProcess();
+            });
+        }
+
+        function clampCamera() {
+            pitch = Math.max(-Math.PI / 2.0, Math.min(Math.PI / 8, pitch));
+        }
+
+        function triggerShootProcess() {
+            shootAtScreenPoint(window.innerWidth / 2, window.innerHeight / 2);
+        }
+
+        // --- STRZAŁ DOWOLNIE GDZIE DOTKNIESZ ---
+        function shootAtScreenPoint(screenX, screenY) {
+            if (isGameOver) return;
+
+            if (ammoInClip <= 0) {
+                reloadWeapon();
+                return;
+            }
+
+            // ODTWÓRZ DŹWIĘK WYSTRZAŁU
+            playGunshotSound();
+
+            // STRZAŁ PODCZAS POLICJI = ARESZTOWANIE
+            if (isPoliceActive) {
+                triggerGameOver();
+                return;
+            }
+
+            ammoInClip--;
+            updateAmmoUI();
+
+            // Odrzut broni
+            rifleGroup.position.z = -0.35;
+            setTimeout(() => rifleGroup.position.z = -0.5, 90);
+
+            // Konwersja współrzędnych ekranu na Raycaster
+            const mouse = new THREE.Vector2(
+                (screenX / window.innerWidth) * 2 - 1,
+                -(screenY / window.innerHeight) * 2 + 1
+            );
+
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(mouse, camera);
+
+            const hitTargets = [];
+            targets.forEach(t => {
+                if (!t.userData.isDead) {
+                    t.traverse(child => {
+                        if (child.isMesh) hitTargets.push(child);
+                    });
+                }
+            });
+
+            const intersects = raycaster.intersectObjects(hitTargets);
+
+            if (intersects.length > 0) {
+                let hitObj = intersects[0].object;
+                while (hitObj.parent && hitObj.parent !== scene) {
+                    if (targets.includes(hitObj.parent)) break;
+                    hitObj = hitObj.parent;
+                }
+
+                const parentGroup = hitObj.parent;
+
+                if (parentGroup && !parentGroup.userData.isDead) {
+                    parentGroup.userData.isDead = true;
+
+                    // Dźwięk trafienia
+                    playHitSound();
+
+                    // Realistyczny upadek na ziemię (Śmierć)
+                    parentGroup.rotation.x = -Math.PI / 2;
+                    parentGroup.position.y = 0.12;
+
+                    // Kałuża krwi
+                    const bloodPool = new THREE.Mesh(
+                        new THREE.CircleGeometry(0.85, 16),
+                        new THREE.MeshBasicMaterial({ color: 0x7f1d1d })
+                    );
+                    bloodPool.rotation.x = -Math.PI / 2;
+                    bloodPool.position.set(parentGroup.position.x, 0.03, parentGroup.position.z);
+                    scene.add(bloodPool);
+
+                    createBloodEffect(intersects[0].point);
+
+                    score++;
+                    money += rewardPerHit;
+                    updateStatsUI();
+
+                    setTimeout(() => {
+                        scene.remove(parentGroup);
+                        scene.remove(bloodPool);
+                        targets = targets.filter(t => t !== parentGroup);
+                        spawnPedestrian();
+                    }, 5000);
+                }
+            }
+        }
+
+        // KREW 3D
+        function createBloodEffect(pos) {
+            const bloodMat = new THREE.MeshBasicMaterial({ color: 0x991b1b });
+            for (let i = 0; i < 22; i++) {
+                const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), bloodMat);
+                p.position.copy(pos);
+                p.userData = {
+                    vx: (Math.random() - 0.5) * 0.45,
+                    vy: Math.random() * 0.38 + 0.1,
+                    vz: (Math.random() - 0.5) * 0.45,
+                    life: 1.0
+                };
+                scene.add(p);
+                bloodParticles.push(p);
+            }
+        }
+
+        function reloadWeapon() {
+            if (ammoInClip === maxClipSize || ammoReserve <= 0) return;
+            const needed = maxClipSize - ammoInClip;
+            const reloadAmount = Math.min(needed, ammoReserve);
+
+            ammoReserve -= reloadAmount;
+            ammoInClip += reloadAmount;
+
+            rifleGroup.rotation.z = -0.4;
+            setTimeout(() => rifleGroup.rotation.z = 0, 400);
+
+            updateAmmoUI();
+        }
+
+        function toggleZoom() {
+            isZoomed = !isZoomed;
+            const scopeOverlay = document.getElementById('scope-overlay');
+
+            if (isZoomed) {
+                camera.fov = 14;
+                scopeOverlay.classList.remove('hidden');
+                rifleGroup.visible = false;
+            } else {
+                camera.fov = 60;
+                scopeOverlay.classList.add('hidden');
+                rifleGroup.visible = true;
+            }
+            camera.updateProjectionMatrix();
+        }
+
+        function triggerGameOver() {
+            isGameOver = true;
+            clearTimeout(policeTimer);
+            stopPoliceSirenAudio();
+
+            document.getElementById('final-score').innerText = `Trafień: ${score}`;
+            document.getElementById('final-money').innerText = `Zarobiono: ${money} $`;
+            document.getElementById('gameover-modal').classList.remove('hidden');
+
+            if (document.pointerLockElement) document.exitPointerLock();
+        }
+
+        function restartGame() {
+            location.reload();
+        }
+
+        function openShop() {
+            document.getElementById('shop-modal').classList.remove('hidden');
+            if (document.pointerLockElement) document.exitPointerLock();
+        }
+
+        function closeShop() {
+            document.getElementById('shop-modal').classList.add('hidden');
+        }
+
+        function buyAmmo() {
+            if (money >= 10) {
+                money -= 10;
+                ammoReserve += 20;
+                updateStatsUI();
+                updateAmmoUI();
+            }
+        }
+
+        function upgradeReward() {
+            if (money >= rewardUpgradeCost) {
+                money -= rewardUpgradeCost;
+                rewardPerHit += 2;
+                rewardLevel++;
+                rewardUpgradeCost = Math.floor(rewardUpgradeCost * 1.8);
+
+                document.getElementById('reward-level').innerText = rewardLevel;
+                document.getElementById('buy-reward-btn').innerText = `${rewardUpgradeCost} $`;
+                updateStatsUI();
+            }
+        }
+
+        function upgradeClip() {
+            if (money >= clipUpgradeCost) {
+                money -= clipUpgradeCost;
+                maxClipSize += 2;
+                clipUpgradeCost = Math.floor(clipUpgradeCost * 1.6);
+
+                document.getElementById('max-clip-display').innerText = maxClipSize;
+                document.getElementById('buy-clip-btn').innerText = `${clipUpgradeCost} $`;
+                updateStatsUI();
+                updateAmmoUI();
+            }
+        }
+
+        function buySuppressor() {
+            if (money >= 50 && !hasSuppressor) {
+                money -= 50;
+                hasSuppressor = true;
+                const btn = document.getElementById('buy-suppressor-btn');
+                btn.innerText = "KUPIONO";
+                btn.disabled = true;
+                btn.classList.replace('bg-purple-600', 'bg-slate-600');
+                updateStatsUI();
+            }
+        }
+
+        function updateStatsUI() {
+            document.getElementById('money-display').innerText = `${money} $`;
+            document.getElementById('score-display').innerText = `Trafienia: ${score}`;
+        }
+
+        function updateAmmoUI() {
+            document.getElementById('ammo-clip').innerText = ammoInClip;
+            document.getElementById('ammo-reserve').innerText = ammoReserve;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // PĘTLA RENDEROWANIA 3D
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (!isGameOver) {
+                const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
+                camera.quaternion.setFromEuler(euler);
+
+                // Ruch Przechodniów
+                targets.forEach(t => {
+                    if (!t.userData.isDead) {
+                        t.position.x += t.userData.dirX * t.userData.speed;
+                        t.position.z += t.userData.dirZ * t.userData.speed;
+
+                        if (Math.abs(t.position.x) > 52) t.userData.dirX *= -1;
+                        if (t.position.z < -65 || t.position.z > 5) t.userData.dirZ *= -1;
+
+                        t.rotation.y = Math.atan2(t.userData.dirX, t.userData.dirZ);
+
+                        t.userData.animPhase += 0.1;
+                        const angle = Math.sin(t.userData.animPhase) * 0.35;
+                        t.userData.leftLeg.rotation.x = angle;
+                        t.userData.rightLeg.rotation.x = -angle;
+                        t.userData.leftArm.rotation.x = -angle;
+                        t.userData.rightArm.rotation.x = angle;
+                    }
+                });
+
+                // Ruch Policji & Błyski LED
+                policeCars.forEach(p => {
+                    p.mesh.position.x += 0.45;
+
+                    const flash = Date.now() % 200 < 100;
+                    p.lightLeft.material.color.setHex(flash ? 0x2563eb : 0x000000);
+                    p.lightRight.material.color.setHex(!flash ? 0xdc2626 : 0x000000);
+                });
+
+                // Cząsteczki Krwi
+                for (let i = bloodParticles.length - 1; i >= 0; i--) {
+                    const bp = bloodParticles[i];
+                    bp.position.x += bp.userData.vx;
+                    bp.position.y += bp.userData.vy;
+                    bp.position.z += bp.userData.vz;
+                    bp.userData.vy -= 0.015;
+                    bp.userData.life -= 0.03;
+
+                    if (bp.userData.life <= 0 || bp.position.y <= 0.05) {
+                        scene.remove(bp);
+                        bloodParticles.splice(i, 1);
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = () => {
+            init3D();
+        };
+    </script>
+</body>
+</html>
+
