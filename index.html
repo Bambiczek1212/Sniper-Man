@@ -1,41 +1,4 @@
-<!DOCTYPE html>
-<html lang="pl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Snajper 3D: Realistyczne Miasto i Policja</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Three.js Library -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <style>
-        body {
-            margin: 0;
-            overflow: hidden;
-            user-select: none;
-            -webkit-user-select: none;
-            touch-action: none;
-            background-color: #000;
-        }
-        #scope-overlay {
-            background: radial-gradient(circle, transparent 20%, rgba(0, 15, 0, 0.92) 55%, black 100%);
-            pointer-events: none;
-        }
-        .crosshair-line-v {
-            position: absolute;
-            left: 50%;
-            top: 0;
-            bottom: 0;
-            width: 2px;
-            background: rgba(16, 185, 129, 0.85);
-            transform: translateX(-50%);
-        }
-        .crosshair-line-h {
-            position: absolute;
-            top: 50%;
-            left: 0;
-            right: 0;
-            height: 2px;
+
             background: rgba(16, 185, 129, 0.85);
             transform: translateY(-50%);
         }
